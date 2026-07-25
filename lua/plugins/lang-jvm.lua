@@ -5,6 +5,47 @@ return {
     ft = { "java" },
     dependencies = { "mfussenegger/nvim-dap" },
     config = function()
+      -- Discover installed JDKs instead of hardcoding paths, so the config
+      -- moves between machines. Reads each candidate's `release` file.
+      local function java_runtimes()
+        local globs = {
+          "/opt/homebrew/opt/openjdk*",
+          "/usr/local/opt/openjdk*",
+          "/Library/Java/JavaVirtualMachines/*",
+          vim.fn.expand("~") .. "/Library/Java/JavaVirtualMachines/*",
+        }
+        local found = {}
+        for _, glob in ipairs(globs) do
+          for _, dir in ipairs(vim.fn.glob(glob, true, true)) do
+            -- Plain home, .jdk bundle, or brew formula dir.
+            for _, suffix in ipairs({ "", "/Contents/Home", "/libexec/openjdk.jdk/Contents/Home" }) do
+              local home = dir .. suffix
+              local fd = io.open(home .. "/release")
+              if fd then
+                local ver = fd:read("*a"):match('JAVA_VERSION="([%d._]+)"')
+                fd:close()
+                -- Java <= 8 reports "1.8.0_312"; 9+ reports "17.0.1".
+                local legacy = ver and ver:match("^1%.(%d+)")
+                local major = legacy or (ver and ver:match("^(%d+)"))
+                if major then
+                  local name = legacy and ("JavaSE-1." .. major) or ("JavaSE-" .. major)
+                  found[name] = found[name] or home
+                end
+                break
+              end
+            end
+          end
+        end
+        local out = {}
+        for name, path in pairs(found) do
+          table.insert(out, { name = name, path = path })
+        end
+        table.sort(out, function(a, b)
+          return (tonumber(a.name:match("(%d+)$")) or 0) < (tonumber(b.name:match("(%d+)$")) or 0)
+        end)
+        return out
+      end
+
       local function jdtls_config()
         local mason = vim.fn.stdpath("data") .. "/mason/packages/jdtls"
         local launcher = vim.fn.glob(mason .. "/plugins/org.eclipse.equinox.launcher_*.jar", true, true)[1]
@@ -49,11 +90,7 @@ return {
               maven = { downloadSources = true },
               configuration = {
                 updateBuildConfiguration = "interactive",
-                runtimes = {
-                  { name = "JavaSE-25", path = "/opt/homebrew/opt/openjdk" },
-                  { name = "JavaSE-21", path = vim.fn.expand("~/Library/Java/JavaVirtualMachines/corretto-21.0.4/Contents/Home") },
-                  { name = "JavaSE-17", path = "/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home" },
-                },
+                runtimes = java_runtimes(),
               },
               implementationsCodeLens = { enabled = true },
               referencesCodeLens = { enabled = true },

@@ -1,0 +1,5 @@
+.DS_Store
+
+# Written into the config dir at runtime, not source
+spell/
+*.shada
